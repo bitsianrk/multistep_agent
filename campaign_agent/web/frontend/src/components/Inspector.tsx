@@ -159,16 +159,17 @@ function Brief({ v }: { v: RunView }) {
 function Agents({ v }: { v: RunView }) {
   if (!v.harness_log.length) return <Empty>No agent runs yet.</Empty>;
   const llm = v.harness_log.filter((r) => r.source === "llm").length;
+  const rule = v.harness_log.filter((r) => r.source === "rule").length;
   return (
     <>
-      <div className="callout">{llm} of {v.harness_log.length} agent runs completed on the LRM path (mode: <b>{v.lrm_mode}</b>). Fallbacks use each agent's rule-based policy.</div>
+      <div className="callout">{llm} of {v.harness_log.length - rule} agent runs completed on the LRM path (mode: <b>{v.lrm_mode}</b>).{rule > 0 && ` ${rule} plain approval${rule === 1 ? "" : "s"} skipped the LRM.`} Fallbacks use each agent's rule-based policy.</div>
       <table className="table">
         <thead><tr><th>Stage</th><th>Skill</th><th>Source</th><th>Tools</th></tr></thead>
         <tbody>
           {[...v.harness_log].reverse().map((r, i) => (
             <tr key={i}>
               <td>{r.stage ?? ""}</td><td><code>{r.skill}</code></td>
-              <td><Pill tone={r.source === "llm" ? "good" : "warn"}>{r.source}</Pill>{r.reason && <small className="block">{r.reason}</small>}{r.rejected > 0 && <small className="block">{r.rejected} output(s) rejected by guards</small>}</td>
+              <td><Pill tone={r.source === "fallback" ? "warn" : "good"}>{r.source}</Pill>{r.reason && <small className="block">{r.reason}</small>}{r.rejected > 0 && <small className="block">{r.rejected} output(s) rejected by guards</small>}</td>
               <td><small>{r.tools.join(", ")}</small></td>
             </tr>
           ))}

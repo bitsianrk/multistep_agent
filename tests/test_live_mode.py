@@ -100,8 +100,9 @@ def test_full_run_in_live_mode_over_http(clean_env, monkeypatch):
         # Every skill really called the endpoint, got no usable answer, and fell back - the run still completes.
         assert view["lrm_mode"] == "live" and view["done"]
         assert _UnhelpfulLRM.calls >= len(view["harness_log"]) > 30
-        assert all(r["source"] == "fallback" for r in view["harness_log"])
-        assert {r["reason"] for r in view["harness_log"]} == {"model did not call a tool"}
+        assert all(r["source"] == "fallback" or (r["source"] == "rule" and r["skill"] == "chat-gateway")
+                   for r in view["harness_log"])
+        assert {r["reason"] for r in view["harness_log"] if r["source"] == "fallback"} == {"model did not call a tool"}
     finally:
         srv.shutdown()
 

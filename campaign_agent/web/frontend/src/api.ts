@@ -37,7 +37,7 @@ export interface Decision {
   transcript: { round: number; speaker: string; text: string; in_scope: boolean }[];
 }
 export interface HarnessRun {
-  skill: string; source: "llm" | "fallback"; reason: string | null; iterations: number;
+  skill: string; source: "llm" | "fallback" | "rule"; reason: string | null; iterations: number;
   tools: string[]; rejected: number; stage: string | null;
 }
 export interface RunView {
@@ -64,7 +64,7 @@ export interface RunSummary { run_id: string; request: string | null; brand: Bra
 export interface AppConfig { lrm_mode: LrmMode; lrm_reason?: string; user: string; autonomy: string; examples: string[] }
 export interface AgentEvent {
   seq: number; ts: string; type: string; skill?: string; agent?: string; name?: string; text?: string;
-  reason?: string; errors?: string[]; ms?: number; ok?: boolean; mode?: string; stage?: string; done?: boolean;
+  reason?: string; errors?: string[]; ms?: number; ok?: boolean; mode?: string; stage?: string; done?: boolean; prefetched?: boolean;
 }
 export interface EpisodicMemory {
   runs: { run_id: string; category_id: string; brand_requested: string; brand_selected: string;

@@ -134,8 +134,8 @@ def _session(make_session, replies):
 def test_scripted_model_drives_a_stage_and_its_memory_persists(make_session):
     resolution = {"brand_id": "BR001", "candidates": ["BR001"], "objective": "reactivate",
                   "window": {"start": "2026-11-16", "weeks": 4, "assumed": []}, "confidence": 1.0}
+    # ner_extract is the skill's warmup: the harness runs it before the first model call.
     s = _session(make_session, [
-        'TOOL: ner_extract\nARGS: {"text": "Crunchwell lapsed"}',
         'TOOL: remember\nARGS: {"note": "CM wants Christmas weeks only"}',
         f"TOOL: finish\nARGS: {json.dumps(resolution)}",
     ])
@@ -215,7 +215,8 @@ def test_off_mode_never_calls_the_lrm(make_session, settings):
     s = make_session(settings=replace(settings, lrm_mode="off"))
     drive(s, SCENARIOS["switch"])  # every stage on the fallback policies, end to end
     assert s.done
-    assert all(r["source"] == "fallback" for r in s.values["harness_log"])
+    log = s.values["harness_log"]
+    assert all(r["source"] == "fallback" or (r["source"] == "rule" and r["skill"] == "chat-gateway") for r in log)
 
 
 def test_simulated_mode_runs_every_skill_through_the_loop(make_session):
@@ -224,8 +225,10 @@ def test_simulated_mode_runs_every_skill_through_the_loop(make_session):
     s = make_session()
     drive(s, SCENARIOS["switch"])
     log = s.values["harness_log"]
-    assert all(r["source"] == "llm" for r in log), [r for r in log if r["source"] != "llm"]
-    assert {r["skill"] for r in log} == set(SkillLibrary().names())
+    # Plain approvals skip the LRM by design; everything else goes through the loop.
+    assert all(r["source"] == "llm" or (r["source"] == "rule" and r["skill"] == "chat-gateway") for r in log), \
+        [r for r in log if r["source"] not in ("llm", "rule")]
+    assert {r["skill"] for r in log if r["source"] == "llm"} == set(SkillLibrary().names())
 
 
 def test_harness_rejects_unknown_mode(registry):
@@ -261,3 +264,55 @@ def test_conversation_history_keeps_the_task_and_the_latest_turns():
     assert hist[1] == {"role": "user", "content": "TASK"}
     assert hist[-1]["content"] == "[Tool result]\nr19"
     assert len(hist) <= 12
+
+
+# ── Speed: clear replies skip the LRM; warmup tools are pre-run ───────────────
+
+def test_plain_approval_skips_the_lrm_but_an_edit_does_not(make_session):
+    from campaign_agent.agents.harnessed import CLEAR_REPLY_RX
+
+    assert all(CLEAR_REPLY_RX.match(t) for t in ["approve", "Yes", "looks good!", "ok.", "pause"])
+    assert not any(CLEAR_REPLY_RX.match(t) for t in ["yes but drop heavy", "approve?", "ok, use Snapjack instead",
+                                                      "why heavy?"])
+    s = make_session()
+    s.start(REQUEST)
+    s.reply("approve")
+    gw = [r for r in s.values["harness_log"] if r["skill"] == "chat-gateway"]
+    assert (gw[-1]["source"], gw[-1]["iterations"]) == ("rule", 0)
+    s.reply("drop the heavy cohort")
+    gw = [r for r in s.values["harness_log"] if r["skill"] == "chat-gateway"]
+    assert gw[-1]["source"] == "llm"
+
+
+def test_warmup_tool_is_run_by_the_harness_before_the_first_model_call(make_session):
+    resolution = {"brand_id": "BR001", "candidates": ["BR001"], "objective": "reactivate",
+                  "window": {"start": "2026-11-16", "weeks": 4, "assumed": []}, "confidence": 1.0}
+    transport = ScriptedTransport([f"TOOL: finish\nARGS: {json.dumps(resolution)}"])
+    s = make_session(transport=transport)
+    s.start(REQUEST)
+    log = s.values["harness_log"][0]
+    assert (log["source"], log["iterations"], log["tools"]) == ("llm", 1, ["ner_extract"])
+    first = transport.payloads[0]["conversation_history"]
+    assert any("TOOL: ner_extract" in m["content"] for m in first if m["role"] == "assistant")
+    assert any(m["content"].startswith("[Tool result]") for m in first if m["role"] == "user")
+
+
+# ── Unknown brands ───────────────────────────────────────────────────────────
+
+def test_unknown_brand_is_named_and_the_available_brands_are_listed(make_session):
+    from campaign_agent.tools.servers.taxonomy import unknown_brand_mentions
+
+    assert unknown_brand_mentions("Plan a Multi-Step for Nescafe to grow spend, 6 weeks from 4 Jan") == ["Nescafe"]
+    assert unknown_brand_mentions("Use Kenco instead") == ["Kenco"]
+    assert unknown_brand_mentions("Plan a Multi-Step to win back lapsed shoppers, 4 weeks from 16 Nov") == []
+    assert unknown_brand_mentions("the coffee one") == []
+
+    s = make_session()
+    out = s.start("Plan a Multi-Step for Nescafe coffee to grow spend")
+    text = " ".join(m["text"] for m in out)
+    assert "Nescafe is not in the brand data I have" in text
+    assert "Coffee brands I have: Golden Bean, Morning Ritual, Barista Bay" in text
+    out = s.reply("Kenco")
+    assert "Kenco is not in the brand data I have" in " ".join(m["text"] for m in out)
+    s.reply("Golden Bean")
+    assert s.values["resolution"]["brand_id"] == "BR004" and s.values["resolution"]["unknown_brands"] == []

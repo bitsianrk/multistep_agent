@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ..data.taxonomy import BRANDS
+from ..data.taxonomy import BRANDS, CATEGORIES
+from ..tools.servers.taxonomy import _brand_matches, _category_matches, unknown_brand_mentions
 from .base import Agent
 
 OBJECTIVES = ["reactivate", "grow", "retain", "trial"]
@@ -21,7 +22,18 @@ class EntityResolutionAgent(Agent):
         if len(brands) == 1:
             result["brand_id"] = brands[0]["brand_id"]
             result["confidence"] = brands[0]["score"]
-        return self._questions(result)
+        return self._questions(self.note_unknown(result, text))
+
+    @staticmethod
+    def note_unknown(res: dict, text: str) -> dict:
+        """Record brand names in `text` that are not in the data, and any category it names."""
+        res = dict(res)
+        if res.get("brand_id") is None and not _brand_matches(text):
+            res["unknown_brands"] = unknown_brand_mentions(text)
+            res["category_hint"] = (_category_matches(text) or [res.get("category_hint")])[0]
+        else:
+            res["unknown_brands"] = []
+        return res
 
     def apply_answer(self, pending: dict, reply: str, edits: list[dict]) -> dict:
         res = dict(pending)
@@ -46,7 +58,7 @@ class EntityResolutionAgent(Agent):
                 res["objective"] = e["objective"]
             elif e["op"] in ("switch_brand", "keep_brand") and e.get("brand_id"):
                 res["brand_id"], res["confidence"] = e["brand_id"], 1.0
-        return self._questions(res)
+        return self._questions(self.note_unknown(res, reply))
 
     def _questions(self, res: dict) -> dict:
         qs = []
@@ -55,15 +67,34 @@ class EntityResolutionAgent(Agent):
                 opts = "; ".join(f"{i}. {BRANDS[b]['name']} ({self.out('taxonomy_lookup', brand_id=b)['category_name']})"
                                  for i, b in enumerate(res["candidates"], start=1))
                 qs.append(f"Which brand did you mean? {opts}")
+            elif res.get("unknown_brands"):
+                names = " / ".join(res["unknown_brands"])
+                qs.append(f"{names} is not in the brand data I have, so I can't plan a campaign for it. "
+                          f"{self.brand_menu(res.get('category_hint'))} Which of these should the campaign plan for?")
             else:
-                qs.append("Which brand should this campaign plan for?")
+                qs.append(f"Which brand should this campaign plan for? {self.brand_menu(res.get('category_hint'))}")
         if res["objective"] is None:
             qs.append("What is the objective: reactivate (lapsed), grow (frequency/spend), retain (loyal), or trial (new)?")
         res["questions"] = qs
+        res.setdefault("unknown_brands", [])
         res["status"] = "resolved" if not qs else "needs_clarification"
         if res["brand_id"]:
             res["brand"] = self.out("taxonomy_lookup", brand_id=res["brand_id"])
         return res
+
+
+def _brand_menu(category: str | None = None) -> str:
+    """The brands the data covers, grouped by category; the named category first."""
+    def names(c):
+        return ", ".join(b["name"] for b in BRANDS.values() if b["category"] == c)
+
+    if category in CATEGORIES:
+        others = "; ".join(f"{CATEGORIES[c]['name']}: {names(c)}" for c in CATEGORIES if c != category)
+        return f"{CATEGORIES[category]['name']} brands I have: {names(category)}. Other categories - {others}."
+    return "Brands I have - " + "; ".join(f"{CATEGORIES[c]['name']}: {names(c)}" for c in CATEGORIES) + "."
+
+
+EntityResolutionAgent.brand_menu = staticmethod(_brand_menu)
 
 
 class PlannerAgent(Agent):

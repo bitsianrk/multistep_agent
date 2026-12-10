@@ -71,7 +71,8 @@ function describe(e: AgentEvent): { who: string; text: string; tone: string } | 
   switch (e.type) {
     case "skill_start": return { who, text: `started ${e.skill}`, tone: "start" };
     case "thought": return { who, text: e.text ?? "", tone: "thought" };
-    case "tool": return { who, text: `called ${e.name}`, tone: e.ok === false ? "bad" : "tool" };
+    case "tool": return { who, text: `${e.prefetched ? "pre-ran" : "called"} ${e.name}`, tone: e.ok === false ? "bad" : "tool" };
+    case "rule": return { who, text: `answered without the LRM — ${e.reason}`, tone: "good" };
     case "tool_call": return { who, text: `ran ${e.name}${e.ms !== undefined ? ` · ${e.ms} ms` : ""}`, tone: e.ok === false ? "bad" : "tool" };
     case "invalid_output": return { who, text: `output rejected by guards — ${e.errors?.[0] ?? ""}`, tone: "warn" };
     case "loop_detected": return { who, text: `repeated ${e.name}; nudged to move on`, tone: "warn" };

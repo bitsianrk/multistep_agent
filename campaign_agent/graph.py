@@ -229,6 +229,7 @@ def build_graph(settings: Settings, checkpointer=None, memory: EpisodicMemory | 
         er = EntityResolutionAgent(c.rt)
         res = llm.resolve(h, c.log, c.rt, {**state, "stage": "understand"}, er, state["request"])
         msg = ("Resolved " + f"{res['brand']['name']} ({res['brand']['category_name']})" if res["brand_id"]
+               else f"{' / '.join(res['unknown_brands'])} is not in the brand data I have." if res.get("unknown_brands")
                else "I need a clarification before planning.")
         return c.update(stage="understand", status="running", resolution=res, compact=False,
                         chat=[say(er.name, msg)],
@@ -262,7 +263,10 @@ def build_graph(settings: Settings, checkpointer=None, memory: EpisodicMemory | 
         def edit(base):
             new = llm.resolve(h, c.log, c.rt, state, EntityResolutionAgent(c.rt), reply, pending=res,
                               edits=route["edits"])
-            text = ("Got it." if new["status"] == "resolved" else "Thanks - " + " ".join(new["questions"]))
+            text = ("Got it." if new["status"] == "resolved"
+                    else f"{' / '.join(new['unknown_brands'])} is not in the brand data I have either."
+                    if new.get("unknown_brands")
+                    else "Thanks - " + " ".join(new["questions"]))
             return Command(goto="cp_understand", update=c.update(**merge(
                 base, {"resolution": new, "compact": False, "chat": [say("Entity Resolution Agent", text)]})))
 

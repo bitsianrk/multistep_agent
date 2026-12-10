@@ -98,7 +98,7 @@ def gateway_test(config: LRMConfig, model: str, transport=None) -> dict:
                                     allow_list={"route_message"}, role="campaign_manager_role")["output"]
 
         out = llm.route(harness, log, rt, state, inp["text"], inp["stage"], inp.get("awaiting_clarification", False),
-                        None, registry.names(), rules)
+                        None, registry.names(), rules, fast_path=False)
         from_llm = bool(log.runs) and log.runs[-1]["source"] == "llm"
         llm_answers += from_llm
         ok = from_llm and all(out.get(k) == v for k, v in expect.items())

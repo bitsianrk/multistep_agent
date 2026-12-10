@@ -14,6 +14,7 @@ HarnessLog so the graph can persist it in run state.
 
 from __future__ import annotations
 
+import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -121,7 +122,22 @@ def clean_edits(edits: list[dict], state: dict, store, registry_names: list[str]
     return out
 
 
-def route(h, log, rt, state, reply, stage, awaiting, card, registry_names, fallback):
+# A reply that is nothing but an approval or a pause has one reading; the
+# model would only confirm the rules after a full round trip (~10 s), so such
+# replies skip the LRM. Anything with more words goes to the model.
+CLEAR_REPLY_RX = re.compile(
+    r"^\s*(?:(?P<approve>ok(?:ay)?|yes|yep|yeah|y|approved?|go ahead|lgtm|looks (?:good|right|fine)|proceed|"
+    r"continue|agreed?|confirm(?:ed)?|sounds good|all good|ship it)|(?P<pause>pause|hold(?: on)?|stop for now))"
+    r"\s*[.!]*\s*$", re.I)
+
+
+def route(h, log, rt, state, reply, stage, awaiting, card, registry_names, fallback, fast_path=True):
+    clear = CLEAR_REPLY_RX.match(reply) if fast_path and not awaiting else None
+    if clear:
+        out = fallback()
+        if out["action"] == ("approve" if clear.group("approve") else "pause") and not out["edits"]:
+            log.add(h.rule_result("chat-gateway", out, f"clear '{out['action']}' reply; no LRM call needed"))
+            return out
     task = {"text": reply, "stage": stage, "brand_id": state.get("brand_id"),
             "awaiting_clarification": awaiting, "known_tools": registry_names,
             "checkpoint_card": (card or {}).get("text", "")[:1500]}
@@ -160,7 +176,8 @@ def resolve(h, log, rt, state, er, text, pending=None, edits=None):
         return o
 
     out = _run(h, log, "entity-resolution", rt, state, task, fallback, validate).output
-    return er._questions(dict(out))  # questions, status and taxonomy lookups stay deterministic
+    out = er.note_unknown({"category_hint": (pending or {}).get("category_hint"), **out}, text)
+    return er._questions(out)  # questions, status and taxonomy lookups stay deterministic
 
 
 # ── Planner ───────────────────────────────────────────────────────────────

@@ -96,6 +96,50 @@ def _brand_matches(text: str) -> list[dict]:
     return hits
 
 
+# Words that appear in campaign requests but are never a brand name.
+_NOT_BRAND = set("""
+a an the and or of for to with from in on at by over into as is it its this that these those my our your me we i
+please plan planning campaign campaigns multi step multistep multi-step promo promotion promotions offer offers
+brand brands use try switch instead want need would like let lets can could do run build make create start
+win back lapsed shoppers shopper customers customer households buyers non-buyers non new existing loyal
+grow growth spend frequency basket retain retention defend protect reactivate reactivation trial acquire
+week weeks wk wks month months next this day days time period window starting starts begin beginning
+christmas xmas festive new year easter summer spring autumn winter
+jan feb mar apr may jun jul aug sep sept oct nov dec january february march april june july august
+september october november december mon tue wed thu fri sat sun monday tuesday wednesday thursday friday
+yes no ok okay sure one option instead rather actually just
+""".split())
+
+
+def unknown_brand_mentions(text: str) -> list[str]:
+    """Names the user gave as a brand that the taxonomy does not know ("Nescafe").
+
+    Only used when no known brand matched. Looks at the words after "for",
+    "brand", "use" or "switch to", and at short replies (an answer to "which
+    brand?"); drops numbers, objectives, dates, categories and filler words.
+    """
+    cat_words = {w for c in CATEGORIES.values() for a in c["aliases"] for w in a.split()}
+    stop = _NOT_BRAND | cat_words
+
+    def clean(fragment: str) -> str | None:
+        words = [w for w in re.findall(r"[^\W\d_][\w'’&.-]*", fragment) if w.lower().strip(".'’") not in stop]
+        name = " ".join(words[:3]).strip(" .,'’-")
+        return name or None
+
+    found: list[str] = []
+    for m in re.finditer(r"\b(?:for|brand|use|using|try|switch(?:ing)? to|about)\s+([^,.;:!?()]+)", text, re.I):
+        head = re.split(r"\b(?:to|with|from|in|on|over|across|during|starting|that|so|and|or|for)\b",
+                        m.group(1), maxsplit=1, flags=re.I)[0]
+        name = clean(head)
+        if name and name.lower() not in (f.lower() for f in found):
+            found.append(name)
+    if not found and len(re.findall(r"\w+", text)) <= 4:
+        name = clean(text)
+        if name:
+            found.append(name)
+    return found
+
+
 def _category_matches(text: str) -> list[str]:
     t = f" {_norm(text)} "
     return [c for c, spec in CATEGORIES.items() if any(f" {a} " in t for a in spec["aliases"])]
@@ -109,6 +153,7 @@ def ner_extract(ctx: ToolContext, text: str) -> dict:
         brands = narrowed or brands
     return {
         "brand_mentions": brands,
+        "unknown_brand_mentions": [] if brands else unknown_brand_mentions(text),
         "category_mentions": cats,
         "objective": parse_objective(text),
         "window": parse_window(text, ctx.settings.as_of, ctx.settings.default_window_weeks,

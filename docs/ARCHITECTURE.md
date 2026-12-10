@@ -108,10 +108,13 @@ For each `harness.run(skill, task=…, fallback=…, validate=…)`:
    - `remember`
    - `read_pack_block`
    - `finish`
-4. **Loop:** call the LRM, parse one `TOOL:`/`ARGS:` block, dispatch it and feed back the
+4. **Warmup:** the skill's `warmup` tools (its procedure's first step, with arguments taken
+   from the task) are run by the harness before the first LRM call and shown to the model as
+   calls it already made. This saves one LRM round trip per skill run.
+5. **Loop:** call the LRM, parse one `TOOL:`/`ARGS:` block, dispatch it and feed back the
    result. Repeated identical calls are nudged (loop detection). Near the iteration cap the
    model is told to finish. A reply with no tool call is re-prompted once.
-5. **Guards on `finish`:** the JSON schema, then the skill's validator. Errors go back to the
+6. **Guards on `finish`:** the JSON schema, then the skill's validator. Errors go back to the
    model to fix, up to three attempts. Validators enforce:
    - **closed vocabularies:** edit ops, cohorts, this brand's PSG ids, registry tools, brands
      in the category;
@@ -120,10 +123,17 @@ For each `harness.run(skill, task=…, fallback=…, validate=…)`:
      tighten the rule-based scope check;
    - **faithfulness:** every number in model text must trace to a tool result, the pack or
      the task, at its written precision. Cohort totals are allowed.
-6. **Fallback:** if the LRM is off or unreachable, or never produces valid output, the
+7. **Fallback:** if the LRM is off or unreachable, or never produces valid output, the
    agent's deterministic policy answers and the run continues. Each run is logged in
-   `harness_log` (skill, source `llm`/`fallback`, reason, iterations, tools used, outputs
+   `harness_log` (skill, source `llm`/`fallback`/`rule`, reason, iterations, tools used, outputs
    rejected).
+8. **Rule shortcut (Chat Gateway only):** a reply that is nothing but an approval or a pause
+   ("approve", "yes", "looks good", "pause") has one reading, so `route_message` answers it
+   without an LRM call (source `rule`). Every other reply goes to the model.
+
+Entity Resolution names brands that are not in the data. "Plan for Nescafe…" gets
+"Nescafe is not in the brand data I have", followed by the brands it can plan for, with the
+named category listed first. It does not just repeat "which brand?".
 
 ## State and memory
 

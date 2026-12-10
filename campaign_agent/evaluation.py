@@ -105,10 +105,12 @@ def run_metrics(values: dict) -> dict:
         "time_to_agreed_brief_s": (t1 - t0).total_seconds() if t0 and t1 else None,
         "tool_calls": values.get("tool_calls"),
         "agent_skill_runs": len(values.get("harness_log", [])),
+        # Clear replies answered by rules ("approve") never needed the LRM, so they are left out of the share.
         "llm_share_pct": round(100 * sum(r["source"] == "llm" for r in values.get("harness_log", []))
-                               / max(1, len(values.get("harness_log", []))), 1),
+                               / max(1, sum(r["source"] != "rule" for r in values.get("harness_log", []))), 1),
+        "rule_answers": sum(r["source"] == "rule" for r in values.get("harness_log", [])),
         "fallbacks": [{"skill": r["skill"], "reason": r["reason"]} for r in values.get("harness_log", [])
-                      if r["source"] != "llm"],
+                      if r["source"] == "fallback"],
         "outputs_rejected_by_guards": sum(r.get("rejected", 0) for r in values.get("harness_log", [])),
     }
 

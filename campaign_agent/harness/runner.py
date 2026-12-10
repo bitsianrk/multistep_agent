@@ -52,7 +52,7 @@ SECTION_CHARS = 6000
 class HarnessResult:
     skill: str
     output: dict
-    source: str                      # "llm" | "fallback"
+    source: str                      # "llm" | "fallback" | "rule" (no LRM call needed)
     reason: str | None = None        # why the fallback was used
     iterations: int = 0
     events: list[dict] = field(default_factory=list)
@@ -166,6 +166,21 @@ class AgentHarness:
 
         events, writes, outs = [], [], []
         seen: dict[str, int] = {}
+        # Warmup tools are the first step of every procedure and their arguments come
+        # from the task, so the harness runs them up front instead of spending an LRM
+        # round trip on asking for them. The model sees them as calls it already made.
+        for i, w in enumerate(w for w in skill.warmup if w in offered):
+            args = self._warmup_args(w, task, state)
+            result = self._dispatch(w, args, offered, registry_tools, skill, rt, state, writes, outs)
+            emit(events, {"type": "tool", "name": w, "ok": "error" not in result, "prefetched": True})
+            if "error" in result:
+                continue
+            seen[f"{w}:{json.dumps(args, sort_keys=True)}"] = 1
+            call_id = f"warmup-{i}"
+            messages += [{"role": "assistant", "content": "", "tool_calls": [
+                             {"id": call_id, "type": "function", "function": {"name": w, "arguments": json.dumps(args)}}]},
+                         {"role": "tool", "tool_call_id": call_id,
+                          "content": json.dumps(display_safe(result), default=str)}]
         bad_finish = no_tool = 0
         for it in range(1, skill.max_iterations + 1):
             if it == skill.max_iterations - 1:
@@ -231,6 +246,13 @@ class AgentHarness:
             messages.append({"role": "tool", "tool_call_id": tc["id"],
                              "content": json.dumps(display_safe(result), default=str)})
         return fall("max iterations reached", skill.max_iterations, events, writes, outs)
+
+    def rule_result(self, skill_name: str, output: dict, reason: str) -> HarnessResult:
+        """A skill answered by its rules alone because the input had only one reading."""
+        skill = self.library.get(skill_name)
+        event = {"type": "rule", "reason": reason}
+        self.notify({"skill": skill_name, "agent": skill.agent, **event})
+        return HarnessResult(skill_name, output, "rule", reason, 0, [event], [], [])
 
     def notify(self, event: dict) -> None:
         if self.listener is not None:

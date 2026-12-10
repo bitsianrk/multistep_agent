@@ -8,6 +8,7 @@ inputs:
   text: str
 outputs:
   brand_mentions: list
+  unknown_brand_mentions: list
   category_mentions: list
   objective: str?
   window: dict
