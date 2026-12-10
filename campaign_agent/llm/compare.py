@@ -31,9 +31,10 @@ from pathlib import Path
 from .check import ping
 from .lrm_client import HTTPTransport, LRMClient, LRMConfig, supports_temperature
 
-# The models offered by the Tesco Azure OpenAI Toolkit (gpt-4.1-batch is batch-only, not interactive).
-TOOLKIT_MODELS = ["gpt-4.1-mini", "gpt-4.1", "gpt-4o", "o4-mini", "o3", "gpt-5.2",
-                  "gpt-5.6-luna", "gpt-5.6-terra", "gpt-6-luna"]
+# The models offered by the Tesco Azure OpenAI Toolkit, GPT-5/6 advanced series first
+# (gpt-4.1-batch is batch-only, not interactive).
+TOOLKIT_MODELS = ["gpt-6-luna", "gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.2",
+                  "gpt-4.1", "gpt-4.1-mini", "gpt-4o", "o3", "o4-mini"]
 GATEWAY_GOLDEN = Path(__file__).resolve().parent.parent / "tools/library/route_message/tests/golden.json"
 
 PROTOCOL_TOOLS = [

@@ -45,13 +45,16 @@ Agreed Brief JSON.
 - `POST http://tpc03500bg1243.tgrc.tesco.org:8000/api/azure-openai/{LRM_EMPLOYEE_ID}/v2/text/`,
   header `X-API-Key: {LRM_API_KEY}`. The base URL can be changed with `LRM_BASE_URL`.
 - request `{conversation_history: [{role, content}, …], model, temperature, max_tokens}`,
-  response `{response, …}`. Temperature defaults to 0.2 (`LRM_TEMPERATURE`). It is left out
-  for reasoning-model families (`o1`/`o3`/`o4`, `gpt-5*`, `gpt-6*`), which usually reject it;
-  `LRM_SEND_TEMPERATURE` overrides this.
+  response `{response, …}`. No `temperature` is sent by default (`LRM_SEND_TEMPERATURE=never`):
+  the GPT-5/6 reasoning models use their own sampling and usually reject it. `auto` sends
+  `LRM_TEMPERATURE` (default 0.2) only to non-reasoning models such as GPT-4.1, and `always`
+  always sends it. Reasoning models (`o1`/`o3`/`o4`, `gpt-5*`, `gpt-6*`) spend part of
+  `max_tokens` on hidden reasoning, so their requests get at least `LRM_REASONING_MIN_TOKENS`
+  (default 4000).
 - **Two model tiers**, set per skill with `tier:` in SKILL.md:
-  - **fast** (`LRM_MODEL`, default `gpt-4.1-mini`): chat gateway, the six specialist findings,
+  - **fast** (`LRM_MODEL`, default `gpt-5.6-luna`): chat gateway, the six specialist findings,
     entity resolution, audience and brief writer. These are high-volume calls, partly in parallel.
-  - **reasoning** (`LRM_MODEL_REASONING`, default `gpt-4.1`): campaign planner, the three
+  - **reasoning** (`LRM_MODEL_REASONING`, default `gpt-6-luna`): campaign planner, the three
     debate advocates, critic/judge and pack analyst. These are fewer calls where judgement matters.
 
   `python -m campaign_agent.llm.compare` benchmarks the Toolkit models on this agent's own tasks:

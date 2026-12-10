@@ -100,12 +100,15 @@ Each agent skill runs on one of two models, set in `.env`:
 
 | Tier | Setting | Default | Skills |
 |---|---|---|---|
-| Fast | `LRM_MODEL` | `gpt-4.1-mini` | chat gateway (every message), the six specialist findings, entity resolution, audience, brief writer |
-| Reasoning | `LRM_MODEL_REASONING` | `gpt-4.1` | campaign planner, the three debate advocates, critic/judge, pack analyst |
+| Fast | `LRM_MODEL` | `gpt-5.6-luna` | chat gateway (every message), the six specialist findings, entity resolution, audience, brief writer |
+| Reasoning | `LRM_MODEL_REASONING` | `gpt-6-luna` | campaign planner, the three debate advocates, critic/judge, pack analyst |
 
-- **Why these defaults:** both follow the strict `TOOL:`/`ARGS:` format reliably and accept `temperature`. The mini model keeps the high-volume calls fast.
-- **Not used:** `gpt-4.1-batch` is for batch jobs, not interactive chat. `gpt-4o` is superseded by GPT-4.1.
-- **Newer models:** `gpt-5.2`, `gpt-5.6-luna`, `gpt-5.6-terra`, `gpt-6-luna`, `o3` and `o4-mini` may do better, especially on the reasoning tier. They are reasoning models and slower per step, and they are sent without `temperature` automatically.
+- **Why these defaults:** both come from the GPT-5/6 advanced series. `gpt-6-luna`, the newest generation, takes the decisions that matter. `gpt-5.6-luna` handles the high-volume calls.
+- **No temperature:** none is sent (`LRM_SEND_TEMPERATURE=never` is the default). GPT-5/6 reasoning models use their own fixed sampling and usually reject a custom value.
+- **Bigger token budgets:** these models spend part of `max_tokens` on hidden reasoning, so every request to them gets at least `LRM_REASONING_MIN_TOKENS` (default 4000). That way the answer is never cut off.
+- **Slower steps:** reasoning models take longer per step than GPT-4.1, so expect a stage to take longer on the live LRM.
+- **Not used:** `gpt-4.1-batch` is for batch jobs, not interactive chat. `gpt-4o` is an older generation.
+- **Switching back:** to use `gpt-4.1` / `gpt-4.1-mini` instead, set them in `.env` and add `LRM_SEND_TEMPERATURE=auto` so they get `temperature` again.
 
 To pick with evidence, benchmark them all on this agent's own tasks from the same terminal (Tesco VPN). It prints the recommended `LRM_MODEL` / `LRM_MODEL_REASONING` lines:
 
@@ -116,7 +119,7 @@ python -m campaign_agent.llm.compare
 To benchmark only some models:
 
 ```bash
-python -m campaign_agent.llm.compare --models gpt-4.1,gpt-5.2,gpt-6-luna
+python -m campaign_agent.llm.compare --models gpt-6-luna,gpt-5.6-luna,gpt-5.6-terra,gpt-5.2
 ```
 
 When the web UI starts, it prints which LRM mode it chose and why. Hover the badge in the header to see the same reason.

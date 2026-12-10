@@ -14,7 +14,7 @@ import os
 import sys
 import time
 
-from .lrm_client import HTTPTransport, LRMConfig, supports_temperature
+from .lrm_client import HTTPTransport, LRMConfig, supports_temperature, token_budget
 
 POWERSHELL = '$env:LRM_EMPLOYEE_ID="<your id>"\n$env:LRM_API_KEY="<your key>"'
 BASH = 'export LRM_EMPLOYEE_ID=<your id>\nexport LRM_API_KEY=<your key>'
@@ -76,7 +76,7 @@ def ping(config: LRMConfig, model: str, timeout: int = 60, transport=None) -> di
         employee_id=config.employee_id, api_key=config.api_key, base_url=config.base_url, timeout_s=timeout, retries=1))
     payload = {"conversation_history": [{"role": "system", "content": "You are a connectivity check."},
                                         {"role": "user", "content": "Reply with the single word: OK"}],
-               "model": model, "max_tokens": 20}
+               "model": model, "max_tokens": token_budget(model, 20)}
     if supports_temperature(model, config.send_temperature):
         payload["temperature"] = 0
     started = time.perf_counter()

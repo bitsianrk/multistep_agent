@@ -38,7 +38,8 @@ class _UnhelpfulLRM(BaseHTTPRequestHandler):
     def do_POST(self):  # noqa: N802
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         assert self.headers["X-API-Key"] == "k-test" and self.path.endswith("/IN-TEST/v2/text/")
-        assert set(body) == {"conversation_history", "model", "temperature", "max_tokens"}
+        assert set(body) == {"conversation_history", "model", "max_tokens"}  # GPT-5/6: no temperature
+        assert body["model"] in ("gpt-5.6-luna", "gpt-6-luna") and body["max_tokens"] >= 4000
         roles = [m["role"] for m in body["conversation_history"]]
         assert roles[0] == "system" and set(roles) <= {"system", "user", "assistant"}
         type(self).calls += 1

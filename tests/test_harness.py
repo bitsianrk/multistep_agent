@@ -59,13 +59,13 @@ def lrm_server():
 def test_default_endpoint_is_the_tesco_v2_text_api():
     cfg = LRMConfig(employee_id="IN12345678", api_key="k")
     assert cfg.url == "http://tpc03500bg1243.tgrc.tesco.org:8000/api/azure-openai/IN12345678/v2/text/"
-    assert cfg.model == "gpt-4.1-mini"
+    assert (cfg.model, cfg.reasoning_model) == ("gpt-5.6-luna", "gpt-6-luna")
 
 
 def test_http_transport_uses_the_v2_conversation_contract(lrm_server):
     cfg = LRMConfig(employee_id="IN000TEST", api_key="test-key",
                     base_url=f"http://127.0.0.1:{lrm_server.server_port}/api/azure-openai")
-    client = LRMClient(HTTPTransport(cfg, sleep=lambda s: None), model=cfg.model, temperature=0.3)
+    client = LRMClient(HTTPTransport(cfg, sleep=lambda s: None), model=cfg.model)
     choice = client.call_conversation([{"role": "system", "content": "sys"}, {"role": "user", "content": "go"}],
                                       tools=[{"type": "function", "function": {"name": "get_run_state",
                                                                                "parameters": {"properties": {}}}}])
@@ -73,8 +73,8 @@ def test_http_transport_uses_the_v2_conversation_contract(lrm_server):
     assert call["path"] == "/api/azure-openai/IN000TEST/v2/text/"
     assert call["key"] == "test-key"
     body = call["body"]
-    assert set(body) == {"conversation_history", "model", "temperature", "max_tokens"}
-    assert body["model"] == "gpt-4.1-mini" and body["temperature"] == 0.3
+    assert set(body) == {"conversation_history", "model", "max_tokens"}  # no temperature
+    assert body["model"] == "gpt-5.6-luna" and body["max_tokens"] >= 4000
     hist = body["conversation_history"]
     assert [m["role"] for m in hist] == ["system", "user"]
     assert hist[0]["content"].startswith("sys") and "TOOL: <tool_name>" in hist[0]["content"]
