@@ -117,10 +117,11 @@ def check(config: LRMConfig | None = None, timeout: int = 60) -> tuple[bool, str
 
 
 def main() -> int:
-    from ..envfile import load_env_file
+    from ..envfile import env_file_status, load_env_file
 
     load_env_file()
     ok, report = check()
+    print(f".env file            {env_file_status()}")
     print(report)
     return 0 if ok else 1
 

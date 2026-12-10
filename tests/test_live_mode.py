@@ -104,3 +104,19 @@ def test_full_run_in_live_mode_over_http(clean_env, monkeypatch):
         assert {r["reason"] for r in view["harness_log"]} == {"model did not call a tool"}
     finally:
         srv.shutdown()
+
+
+def test_env_file_status_and_windows_encodings(clean_env):
+    import os
+
+    from campaign_agent.envfile import env_file_status
+
+    assert "NOT found" in env_file_status()
+    (clean_env / ".env.txt").write_text("LRM_EMPLOYEE_ID=IN1\n")
+    assert "rename it to .env" in env_file_status()
+    # Windows PowerShell 5 writes UTF-16 with `>` / Out-File
+    (clean_env / ".env").write_bytes("LRM_EMPLOYEE_ID=IN9\r\nLRM_API_KEY=k9\r\n".encode("utf-16"))
+    assert sorted(load_env_file()) == ["LRM_API_KEY", "LRM_EMPLOYEE_ID"]
+    assert os.environ["LRM_EMPLOYEE_ID"] == "IN9" and os.environ["LRM_API_KEY"] == "k9"
+    status = env_file_status()
+    assert "found" in status and "LRM_EMPLOYEE_ID, LRM_API_KEY" in status and "k9" not in status

@@ -16,13 +16,36 @@ import os
 from pathlib import Path
 
 
+def _read(p: Path) -> str:
+    """UTF-8 (with or without BOM), or UTF-16 as Windows PowerShell 5 writes with `>` / Out-File."""
+    data = p.read_bytes()
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return data.decode("utf-16")
+    return data.decode("utf-8-sig", errors="replace")
+
+
+def env_file_status(path: str | Path = ".env") -> str:
+    """Where the .env file is looked for and what was found - for the LRM check's report."""
+    p = Path(path).resolve()
+    if p.is_file():
+        keys = [line.split("=", 1)[0].strip().removeprefix("export ").strip()
+                for line in _read(p).splitlines() if "=" in line and not line.strip().startswith("#")]
+        filled = [k for k in ("LRM_EMPLOYEE_ID", "LRM_API_KEY") if os.getenv(k)]
+        return f"{p} (found; variables in it: {', '.join(keys) or 'none'}; LRM credentials set: " \
+               f"{', '.join(filled) or 'none - fill in LRM_EMPLOYEE_ID and LRM_API_KEY'})"
+    for twin in (p.with_name(".env.txt"), p.with_name("env"), p.with_name("env.txt")):
+        if twin.is_file():
+            return f"{p} (NOT found, but {twin.name} exists: rename it to .env)"
+    return f"{p} (NOT found: copy .env.example to .env in this folder, or run from the project folder)"
+
+
 def load_env_file(path: str | Path = ".env") -> list[str]:
     """Set variables from `path` that are not already set. Returns the names it set."""
     p = Path(path)
     if not p.is_file():
         return []
     loaded = []
-    for raw in p.read_text(encoding="utf-8-sig").splitlines():
+    for raw in _read(p).splitlines():
         line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
