@@ -2,6 +2,7 @@
 name: qualifying-psg
 description: 'Qualifying PSG Agent: interpret Diagnostic Pack block(s) 5 for the brand, audience and PSG decisions.'
 agent: qualifying_psg
+tier: fast
 tools:
 - read_pack_block
 - get_run_state

@@ -3,6 +3,7 @@ name: pack-analyst
 description: Answer the campaign manager's question from the Diagnostic Pack, running one more cut when the pack
   does not hold the answer.
 agent: pack_analyst
+tier: reasoning
 tools:
 - read_pack_block
 - brand_spc

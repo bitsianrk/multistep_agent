@@ -3,6 +3,7 @@ name: critic-judge
 description: 'Judge every discussion claim for scope: only brand, audience and PSGs are in scope; everything else
   becomes a note for the draft process.'
 agent: critic_judge
+tier: reasoning
 tools:
 - scope_check
 - get_run_state

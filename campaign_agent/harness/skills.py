@@ -7,6 +7,7 @@ A skill tells an agent what to do. SKILL.md is YAML frontmatter + Markdown:
     description: Map the campaign manager's request to exactly one brand ...
     agent: entity_resolution          # roster key; its tool allow-list still applies
     tools: [ner_extract, taxonomy_lookup, get_run_state, recall_memory]
+    tier: reasoning                   # fast (default) | reasoning: which LRM model runs it
     max_iterations: 6
     max_tokens: 2000
     warmup: [get_run_state, recall_memory]   # what the simulated model consults first
@@ -37,6 +38,7 @@ class AgentSkill:
     tools: list[str]
     instructions: str
     output_schema: dict
+    tier: str = "fast"
     max_iterations: int = 6
     max_tokens: int = 3000
     warmup: list[str] = field(default_factory=lambda: ["get_run_state", "recall_memory"])
@@ -51,10 +53,12 @@ def parse_skill_md(text: str, path: Path | None = None) -> AgentSkill:
     for key in ("name", "description", "agent", "output_schema"):
         if key not in meta:
             raise ValueError(f"{path}: frontmatter is missing {key!r}")
+    if meta.get("tier", "fast") not in ("fast", "reasoning"):
+        raise ValueError(f"{path}: tier must be 'fast' or 'reasoning'")
     return AgentSkill(
         name=meta["name"], description=" ".join(str(meta["description"]).split()), agent=meta["agent"],
         tools=list(meta.get("tools") or []), instructions=body.strip(), output_schema=meta["output_schema"],
-        max_iterations=int(meta.get("max_iterations", 6)),
+        tier=str(meta.get("tier", "fast")), max_iterations=int(meta.get("max_iterations", 6)),
         max_tokens=int(meta.get("max_tokens", 3000)),
         warmup=list(meta.get("warmup", ["get_run_state", "recall_memory"])), path=path,
     )

@@ -2,6 +2,7 @@
 name: reach-advocate
 description: Debate advocate arguing for the brand, audience and PSG set that reach the most shoppers.
 agent: reach_advocate
+tier: reasoning
 tools:
 - read_pack_block
 - get_run_state

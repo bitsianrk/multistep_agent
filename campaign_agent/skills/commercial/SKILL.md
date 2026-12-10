@@ -2,6 +2,7 @@
 name: commercial
 description: 'Commercial Agent: interpret Diagnostic Pack block(s) 8 for the brand, audience and PSG decisions.'
 agent: commercial
+tier: fast
 tools:
 - read_pack_block
 - get_run_state

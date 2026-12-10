@@ -2,6 +2,7 @@
 name: customer-advocate
 description: 'Debate advocate arguing from customer response: sentiment and past Multi-Step behaviour.'
 agent: customer_advocate
+tier: reasoning
 tools:
 - read_pack_block
 - get_run_state

@@ -14,7 +14,7 @@ import os
 import sys
 import time
 
-from .lrm_client import HTTPTransport, LRMConfig
+from .lrm_client import HTTPTransport, LRMConfig, supports_temperature
 
 POWERSHELL = '$env:LRM_EMPLOYEE_ID="<your id>"\n$env:LRM_API_KEY="<your key>"'
 BASH = 'export LRM_EMPLOYEE_ID=<your id>\nexport LRM_API_KEY=<your key>'
@@ -54,12 +54,46 @@ def live_blocker(mode: str, config: LRMConfig | None = None) -> str | None:
             "Offline demo without the LRM:  add --lrm-mode simulated")
 
 
+def _hint(msg: str, config: LRMConfig) -> str:
+    if "401" in msg or "403" in msg:
+        return ("the endpoint refused the request. Check LRM_API_KEY and LRM_EMPLOYEE_ID; a 403 can also mean "
+                "you are not on the Tesco network.")
+    if "400" in msg or "404" in msg or "422" in msg:
+        return ("the endpoint rejected the request for this model. Check the model name; for a reasoning model "
+                "try LRM_SEND_TEMPERATURE=never (or =always if it needs temperature).")
+    if "504" in msg or "502" in msg or "unreachable" in msg.lower() or "timed out" in msg.lower():
+        hint = "the endpoint could not be reached. It is an internal Tesco host: connect to the Tesco VPN and try again."
+        if os.getenv("HTTP_PROXY") or os.getenv("http_proxy"):
+            hint += (" An HTTP proxy is set in this terminal; if it cannot reach internal hosts, add "
+                     f"{config.base_url.split('/')[2].split(':')[0]} to NO_PROXY.")
+        return hint
+    return "the call failed."
+
+
+def ping(config: LRMConfig, model: str, timeout: int = 60, transport=None) -> dict:
+    """One tiny conversation with `model`: {ok, ms, text} or {ok: False, hint, detail}."""
+    transport = transport or HTTPTransport(LRMConfig(
+        employee_id=config.employee_id, api_key=config.api_key, base_url=config.base_url, timeout_s=timeout, retries=1))
+    payload = {"conversation_history": [{"role": "system", "content": "You are a connectivity check."},
+                                        {"role": "user", "content": "Reply with the single word: OK"}],
+               "model": model, "max_tokens": 20}
+    if supports_temperature(model, config.send_temperature):
+        payload["temperature"] = 0
+    started = time.perf_counter()
+    try:
+        out = transport.post(payload, timeout)
+    except Exception as exc:  # classify the failure for the user
+        return {"ok": False, "hint": _hint(str(exc), config), "detail": str(exc)[:300]}
+    return {"ok": True, "ms": (time.perf_counter() - started) * 1000, "text": (out.get("response") or "").strip()}
+
+
 def check(config: LRMConfig | None = None, timeout: int = 60) -> tuple[bool, str]:
     config = config or LRMConfig.from_env()
-    lines = [f"LRM_EMPLOYEE_ID  {_mask(config.employee_id)}",
-             f"LRM_API_KEY      {_mask(config.api_key)}",
-             f"LRM_MODEL        {config.model}",
-             f"Endpoint         {config.base_url}/<employee id>/v2/text/"]
+    lines = [f"LRM_EMPLOYEE_ID      {_mask(config.employee_id)}",
+             f"LRM_API_KEY          {_mask(config.api_key)}",
+             f"LRM_MODEL            {config.model}   (fast tier: gateway, findings, brief)",
+             f"LRM_MODEL_REASONING  {config.reasoning_model}   (reasoning tier: planner, advocates, judge)",
+             f"Endpoint             {config.base_url}/<employee id>/v2/text/"]
     if not config.configured:
         shell = POWERSHELL if os.name == "nt" else BASH
         lines += ["", "NOT LIVE: credentials are missing. Put them in a .env file in this folder",
@@ -68,34 +102,18 @@ def check(config: LRMConfig | None = None, timeout: int = 60) -> tuple[bool, str
                   "then run:  python -m campaign_agent.web"]
         return False, "\n".join(lines)
 
-    transport = HTTPTransport(LRMConfig(employee_id=config.employee_id, api_key=config.api_key, model=config.model,
-                                        base_url=config.base_url, timeout_s=timeout, retries=1))
-    payload = {"conversation_history": [{"role": "system", "content": "You are a connectivity check."},
-                                        {"role": "user", "content": "Reply with the single word: OK"}],
-               "model": config.model, "temperature": 0, "max_tokens": 20}
-    started = time.perf_counter()
-    try:
-        out = transport.post(payload, timeout)
-    except Exception as exc:  # classify the failure for the user
-        msg = str(exc)
-        if "401" in msg or "403" in msg:
-            hint = ("the endpoint refused the request. Check LRM_API_KEY and LRM_EMPLOYEE_ID; a 403 can also mean "
-                    "you are not on the Tesco network.")
-        elif "504" in msg or "502" in msg or "unreachable" in msg.lower() or "timed out" in msg.lower():
-            hint = ("the endpoint could not be reached. It is an internal Tesco host: connect to the Tesco VPN "
-                    "and try again.")
-            if os.getenv("HTTP_PROXY") or os.getenv("http_proxy"):
-                hint += (" An HTTP proxy is set in this terminal; if it cannot reach internal hosts, add "
-                         f"{config.base_url.split('/')[2].split(':')[0]} to NO_PROXY.")
+    lines.append("")
+    all_ok = True
+    for model in dict.fromkeys([config.model, config.reasoning_model]):
+        r = ping(config, model, timeout)
+        if r["ok"]:
+            lines.append(f"LIVE OK   {model}: answered in {r['ms']:,.0f} ms: {r['text'][:60]!r}")
         else:
-            hint = "the call failed."
-        lines += ["", f"NOT LIVE: {hint}", f"Detail: {msg[:300]}"]
-        return False, "\n".join(lines)
-    ms = (time.perf_counter() - started) * 1000
-    text = (out.get("response") or "").strip()
-    lines += ["", f"LIVE OK: the LRM answered in {ms:,.0f} ms: {text[:80]!r}",
-              "Start the UI in this terminal and the badge will read 'LRM live':  python -m campaign_agent.web"]
-    return True, "\n".join(lines)
+            all_ok = False
+            lines += [f"NOT LIVE  {model}: {r['hint']}", f"          Detail: {r['detail']}"]
+    if all_ok:
+        lines.append("Start the UI in this terminal and the badge will read 'LRM live':  python -m campaign_agent.web")
+    return all_ok, "\n".join(lines)
 
 
 def main() -> int:

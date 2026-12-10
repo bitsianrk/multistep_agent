@@ -45,8 +45,19 @@ Agreed Brief JSON.
 - `POST http://tpc03500bg1243.tgrc.tesco.org:8000/api/azure-openai/{LRM_EMPLOYEE_ID}/v2/text/`,
   header `X-API-Key: {LRM_API_KEY}`. The base URL can be changed with `LRM_BASE_URL`.
 - request `{conversation_history: [{role, content}, …], model, temperature, max_tokens}`,
-  response `{response, …}`. The default model is `gpt-4.1-mini` (`LRM_MODEL`); temperature defaults
-  to 0.2 (`LRM_TEMPERATURE`).
+  response `{response, …}`. Temperature defaults to 0.2 (`LRM_TEMPERATURE`). It is left out
+  for reasoning-model families (`o1`/`o3`/`o4`, `gpt-5*`, `gpt-6*`), which usually reject it;
+  `LRM_SEND_TEMPERATURE` overrides this.
+- **Two model tiers**, set per skill with `tier:` in SKILL.md:
+  - **fast** (`LRM_MODEL`, default `gpt-4.1-mini`): chat gateway, the six specialist findings,
+    entity resolution, audience and brief writer. These are high-volume calls, partly in parallel.
+  - **reasoning** (`LRM_MODEL_REASONING`, default `gpt-4.1`): campaign planner, the three
+    debate advocates, critic/judge and pack analyst. These are fewer calls where judgement matters.
+
+  `python -m campaign_agent.llm.compare` benchmarks the Toolkit models on this agent's own tasks:
+  connectivity and latency, a two-step tool-protocol conversation, and the 12 labelled
+  chat-gateway cases through the real harness. It prints the `.env` lines for the best model
+  in each tier.
 - Every call sends the real conversation. The system message carries the skill's
   instructions plus the `TOOL:`/`ARGS:` tool list. Each assistant turn keeps the tool call
   it made. Each tool result comes back as the next user turn (cut to 3,000 characters).

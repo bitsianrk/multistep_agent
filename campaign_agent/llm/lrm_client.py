@@ -14,9 +14,16 @@ the system message, the model replies with a TOOL:/ARGS: block, and the tool
 result goes back as the next user turn. parse_tool_calls() turns the reply
 into OpenAI-style tool_calls for the harness.
 
+Models come in two tiers, chosen per skill in SKILL.md (`tier:`):
+  fast       LRM_MODEL            default gpt-4.1-mini  (gateway, findings, brief...)
+  reasoning  LRM_MODEL_REASONING  default gpt-4.1       (planner, advocates, judge...)
+Reasoning-model families (o1/o3/o4, gpt-5*, gpt-6*) usually reject a custom
+temperature, so it is left out of their requests (LRM_SEND_TEMPERATURE =
+auto | always | never overrides that).
+
 Configuration comes from the environment or .env only (never commit it):
-  LRM_EMPLOYEE_ID, LRM_API_KEY, LRM_MODEL (default gpt-4.1-mini),
-  LRM_BASE_URL, LRM_TEMPERATURE (default 0.2), LRM_TIMEOUT_S, LRM_RETRIES.
+  LRM_EMPLOYEE_ID, LRM_API_KEY, LRM_MODEL, LRM_MODEL_REASONING, LRM_BASE_URL,
+  LRM_TEMPERATURE (default 0.2), LRM_SEND_TEMPERATURE, LRM_TIMEOUT_S, LRM_RETRIES.
 
 The transport is pluggable: HTTP for the real endpoint, a simulated model
 offline, scripted replies in tests. Every call is counted for observability.
@@ -37,7 +44,19 @@ from typing import Any, Protocol
 log = logging.getLogger("LRM-CLIENT")
 
 DEFAULT_BASE_URL = "http://tpc03500bg1243.tgrc.tesco.org:8000/api/azure-openai"
-DEFAULT_MODEL = "gpt-4.1-mini"
+DEFAULT_MODEL = "gpt-4.1-mini"           # fast tier
+DEFAULT_REASONING_MODEL = "gpt-4.1"      # reasoning tier
+TIERS = ("fast", "reasoning")
+_NO_TEMPERATURE = re.compile(r"^(o\d|gpt-5|gpt-6)", re.I)
+
+
+def supports_temperature(model: str, policy: str = "auto") -> bool:
+    """Whether to send `temperature` for this model (reasoning models usually reject it)."""
+    if policy == "always":
+        return True
+    if policy == "never":
+        return False
+    return not _NO_TEMPERATURE.match(model or "")
 ENDPOINT_PATH = "v2/text/"
 MAX_HISTORY = 10          # first user message + the last 10 turns are sent
 TOOL_RESULT_CHARS = 3000  # tool results are truncated before they go back to the model
@@ -52,8 +71,10 @@ class LRMConfig:
     employee_id: str | None = None
     api_key: str | None = None
     model: str = DEFAULT_MODEL
+    reasoning_model: str = DEFAULT_REASONING_MODEL
     base_url: str = DEFAULT_BASE_URL
     temperature: float = 0.2
+    send_temperature: str = "auto"
     timeout_s: int = 240
     retries: int = 3
 
@@ -63,11 +84,16 @@ class LRMConfig:
             employee_id=os.getenv("LRM_EMPLOYEE_ID") or None,
             api_key=os.getenv("LRM_API_KEY") or None,
             model=os.getenv("LRM_MODEL") or DEFAULT_MODEL,
+            reasoning_model=os.getenv("LRM_MODEL_REASONING") or DEFAULT_REASONING_MODEL,
             base_url=(os.getenv("LRM_BASE_URL") or DEFAULT_BASE_URL).rstrip("/"),
             temperature=float(os.getenv("LRM_TEMPERATURE", "0.2")),
+            send_temperature=(os.getenv("LRM_SEND_TEMPERATURE") or "auto").lower(),
             timeout_s=int(os.getenv("LRM_TIMEOUT_S", "240")),
             retries=int(os.getenv("LRM_RETRIES", "3")),
         )
+
+    def model_for(self, tier: str) -> str:
+        return self.reasoning_model if tier == "reasoning" else self.model
 
     @property
     def configured(self) -> bool:
@@ -268,16 +294,18 @@ class LRMStats:
 
 class LRMClient:
     def __init__(self, transport: Transport, model: str = DEFAULT_MODEL, timeout_s: int = 240,
-                 temperature: float = 0.2, stats: LRMStats | None = None):
+                 temperature: float = 0.2, stats: LRMStats | None = None, send_temperature: str = "auto"):
         self.transport = transport
         self.model = model
         self.timeout_s = timeout_s
         self.temperature = temperature
+        self.send_temperature = send_temperature
         self.stats = stats or LRMStats()
 
     def _post(self, conversation_history: list[dict], max_tokens: int) -> dict | None:
-        payload = {"conversation_history": conversation_history, "model": self.model,
-                   "temperature": self.temperature, "max_tokens": max_tokens}
+        payload = {"conversation_history": conversation_history, "model": self.model, "max_tokens": max_tokens}
+        if supports_temperature(self.model, self.send_temperature):
+            payload["temperature"] = self.temperature
         started = time.perf_counter()
         try:
             out = self.transport.post(payload, self.timeout_s)

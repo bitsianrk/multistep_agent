@@ -2,6 +2,7 @@
 name: margin-advocate
 description: Debate advocate arguing for the brand, audience and PSG set that protect margin and avoid subsidy.
 agent: margin_advocate
+tier: reasoning
 tools:
 - read_pack_block
 - get_run_state

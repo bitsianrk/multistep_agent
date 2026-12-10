@@ -153,8 +153,9 @@ class AgentHarness:
                                                    if w in offered])
         else:
             transport = self._transport
-        client = LRMClient(transport, model=self.config.model, timeout_s=self.config.timeout_s,
-                           temperature=self.config.temperature, stats=self.stats)
+        client = LRMClient(transport, model=self.config.model_for(skill.tier), timeout_s=self.config.timeout_s,
+                           temperature=self.config.temperature, send_temperature=self.config.send_temperature,
+                           stats=self.stats)
 
         system = (f"{self.library.preamble}\n\n# Skill: {skill.name}\n{skill.instructions}\n\n"
                   f"## Output contract (ARGS of finish)\n{json.dumps(skill.output_schema, indent=1)}")

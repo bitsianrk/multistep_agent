@@ -3,6 +3,7 @@ name: campaign-planner
 description: 'Build the tool plan for the brand, objective and window: the base diagnostics plus the extra analyses
   this brand needs.'
 agent: planner
+tier: reasoning
 tools:
 - plan_campaign
 - get_run_state

@@ -2,6 +2,7 @@
 name: market-intelligence
 description: 'Market Intelligence Agent: interpret Diagnostic Pack block(s) 7 for the brand, audience and PSG decisions.'
 agent: market_intelligence
+tier: fast
 tools:
 - read_pack_block
 - get_run_state

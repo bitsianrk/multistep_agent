@@ -2,6 +2,7 @@
 name: brand-scout
 description: 'Brand Scout Agent: interpret Diagnostic Pack block(s) 10 for the brand, audience and PSG decisions.'
 agent: brand_scout
+tier: fast
 tools:
 - read_pack_block
 - get_run_state

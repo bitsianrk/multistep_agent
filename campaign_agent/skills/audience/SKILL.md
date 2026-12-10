@@ -2,6 +2,7 @@
 name: audience
 description: Propose which customer cohorts to target, with sizes and rationale, for the objective.
 agent: audience
+tier: fast
 tools:
 - cohort_size
 - read_pack_block

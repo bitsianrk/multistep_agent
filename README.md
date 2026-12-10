@@ -94,6 +94,31 @@ python -m campaign_agent.evaluation
 
 The **simulated model** drives the real harness loop offline: prompts, tool calls, parsing, guards and memory. Its decisions equal the deterministic policies. If the live LRM is unreachable or returns unusable output for a step, that agent falls back to its rule-based policy and the run continues; the **Agents** tab shows which steps ran on the LRM and which fell back.
 
+### Choosing models
+
+Each agent skill runs on one of two models, set in `.env`:
+
+| Tier | Setting | Default | Skills |
+|---|---|---|---|
+| Fast | `LRM_MODEL` | `gpt-4.1-mini` | chat gateway (every message), the six specialist findings, entity resolution, audience, brief writer |
+| Reasoning | `LRM_MODEL_REASONING` | `gpt-4.1` | campaign planner, the three debate advocates, critic/judge, pack analyst |
+
+- **Why these defaults:** both follow the strict `TOOL:`/`ARGS:` format reliably and accept `temperature`. The mini model keeps the high-volume calls fast.
+- **Not used:** `gpt-4.1-batch` is for batch jobs, not interactive chat. `gpt-4o` is superseded by GPT-4.1.
+- **Newer models:** `gpt-5.2`, `gpt-5.6-luna`, `gpt-5.6-terra`, `gpt-6-luna`, `o3` and `o4-mini` may do better, especially on the reasoning tier. They are reasoning models and slower per step, and they are sent without `temperature` automatically.
+
+To pick with evidence, benchmark them all on this agent's own tasks from the same terminal (Tesco VPN). It prints the recommended `LRM_MODEL` / `LRM_MODEL_REASONING` lines:
+
+```bash
+python -m campaign_agent.llm.compare
+```
+
+To benchmark only some models:
+
+```bash
+python -m campaign_agent.llm.compare --models gpt-4.1,gpt-5.2,gpt-6-luna
+```
+
 When the web UI starts, it prints which LRM mode it chose and why. Hover the badge in the header to see the same reason.
 
 Use `--lrm-mode off` for fully deterministic agents. In the CLI, `/harness` shows which

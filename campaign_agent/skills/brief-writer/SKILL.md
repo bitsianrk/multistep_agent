@@ -3,6 +3,7 @@ name: brief-writer
 description: Write the campaign-manager summary of the Agreed Brief; the JSON contract itself is assembled by the
   write_brief tool.
 agent: brief_writer
+tier: fast
 tools:
 - get_run_state
 - recall_memory

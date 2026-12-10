@@ -3,6 +3,7 @@ name: performance-memory
 description: 'Performance Memory Agent: interpret Diagnostic Pack block(s) 6 and 9 for the brand, audience and PSG
   decisions.'
 agent: performance_memory
+tier: fast
 tools:
 - read_pack_block
 - get_run_state

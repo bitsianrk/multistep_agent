@@ -2,6 +2,7 @@
 name: brand-diagnostics
 description: 'Brand Diagnostics Agent: interpret Diagnostic Pack block(s) 1-4 for the brand, audience and PSG decisions.'
 agent: brand_diagnostics
+tier: fast
 tools:
 - read_pack_block
 - get_run_state

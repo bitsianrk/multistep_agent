@@ -3,6 +3,7 @@ name: entity-resolution
 description: Map the free-text campaign request to exactly one brand, an objective and a campaign window; ask back
   when ambiguous.
 agent: entity_resolution
+tier: fast
 tools:
 - ner_extract
 - taxonomy_lookup

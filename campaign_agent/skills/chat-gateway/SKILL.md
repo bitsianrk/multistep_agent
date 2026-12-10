@@ -3,6 +3,7 @@ name: chat-gateway
 description: Interpret the campaign manager's chat reply at a checkpoint as approve / ask / edit / send back / pause,
   and translate edits into the closed operation vocabulary.
 agent: chat_gateway
+tier: fast
 tools:
 - route_message
 - get_run_state
