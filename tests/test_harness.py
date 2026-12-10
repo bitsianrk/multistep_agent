@@ -23,7 +23,7 @@ BUILTINS = {"get_run_state", "recall_memory", "remember", "read_pack_block"}
 # ── LRM client ─────────────────────────────────────────────────────────────
 
 class _LRMHandler(BaseHTTPRequestHandler):
-    """Speaks the v1/lrm/ contract; fails the first `fail_first` calls with 503."""
+    """Speaks the v2/text/ conversation contract; fails the first `fail_first` calls with 503."""
 
     calls: list = []
     fail_first = 0
@@ -56,18 +56,29 @@ def lrm_server():
     srv.shutdown()
 
 
-def test_http_transport_uses_the_coupon_agent_api_contract(lrm_server):
-    cfg = LRMConfig(employee_id="IN000TEST", api_key="test-key", model="o4-mini",
+def test_default_endpoint_is_the_tesco_v2_text_api():
+    cfg = LRMConfig(employee_id="IN12345678", api_key="k")
+    assert cfg.url == "http://tpc03500bg1243.tgrc.tesco.org:8000/api/azure-openai/IN12345678/v2/text/"
+    assert cfg.model == "gpt-4.1-mini"
+
+
+def test_http_transport_uses_the_v2_conversation_contract(lrm_server):
+    cfg = LRMConfig(employee_id="IN000TEST", api_key="test-key",
                     base_url=f"http://127.0.0.1:{lrm_server.server_port}/api/azure-openai")
-    client = LRMClient(HTTPTransport(cfg, sleep=lambda s: None), model=cfg.model)
+    client = LRMClient(HTTPTransport(cfg, sleep=lambda s: None), model=cfg.model, temperature=0.3)
     choice = client.call_conversation([{"role": "system", "content": "sys"}, {"role": "user", "content": "go"}],
                                       tools=[{"type": "function", "function": {"name": "get_run_state",
                                                                                "parameters": {"properties": {}}}}])
     call = _LRMHandler.calls[0]
-    assert call["path"] == "/api/azure-openai/IN000TEST/v1/lrm/"
+    assert call["path"] == "/api/azure-openai/IN000TEST/v2/text/"
     assert call["key"] == "test-key"
-    assert set(call["body"]) == {"system_prompt", "user_prompt", "model", "reasoning_effort", "max_tokens"}
-    assert call["body"]["system_prompt"] == "sys" and "TOOL: <tool_name>" in call["body"]["user_prompt"]
+    body = call["body"]
+    assert set(body) == {"conversation_history", "model", "temperature", "max_tokens"}
+    assert body["model"] == "gpt-4.1-mini" and body["temperature"] == 0.3
+    hist = body["conversation_history"]
+    assert [m["role"] for m in hist] == ["system", "user"]
+    assert hist[0]["content"].startswith("sys") and "TOOL: <tool_name>" in hist[0]["content"]
+    assert hist[1]["content"] == "go"
     assert choice["finish_reason"] == "tool_calls"
     assert choice["message"]["tool_calls"][0]["function"]["name"] == "get_run_state"
     assert client.stats.calls == 1 and client.stats.usage["prompt_tokens"] == 10
@@ -220,3 +231,33 @@ def test_simulated_mode_runs_every_skill_through_the_loop(make_session):
 def test_harness_rejects_unknown_mode(registry):
     with pytest.raises(ValueError):
         AgentHarness(registry, EpisodicMemory(None), mode="turbo")
+
+
+def test_conversation_history_keeps_turns_in_order():
+    from campaign_agent.llm import to_conversation_history
+
+    msgs = [{"role": "system", "content": "rules"},
+            {"role": "user", "content": "task"},
+            {"role": "assistant", "content": "checking", "tool_calls": [
+                {"id": "c1", "function": {"name": "get_run_state", "arguments": "{}"}}]},
+            {"role": "tool", "tool_call_id": "c1", "content": "x" * 5000},
+            {"role": "user", "content": "near the step limit"}]
+    hist = to_conversation_history(msgs, "AVAILABLE TOOLS ...")
+    assert [m["role"] for m in hist] == ["system", "user", "assistant", "user"]
+    assert hist[0]["content"] == "rules\n\nAVAILABLE TOOLS ..."
+    assert hist[2]["content"] == "checking\nTOOL: get_run_state\nARGS: {}"
+    # the tool result and the nudge are one user turn; the result is truncated
+    assert hist[3]["content"].startswith("[Tool result]\n") and "near the step limit" in hist[3]["content"]
+    assert len(hist[3]["content"]) < 3100
+
+
+def test_conversation_history_keeps_the_task_and_the_latest_turns():
+    from campaign_agent.llm import to_conversation_history
+
+    msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": "TASK"}]
+    for i in range(20):
+        msgs += [{"role": "assistant", "content": f"a{i}"}, {"role": "tool", "content": f"r{i}"}]
+    hist = to_conversation_history(msgs)
+    assert hist[1] == {"role": "user", "content": "TASK"}
+    assert hist[-1]["content"] == "[Tool result]\nr19"
+    assert len(hist) <= 12

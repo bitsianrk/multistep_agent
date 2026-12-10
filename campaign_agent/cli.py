@@ -6,7 +6,7 @@
 
 Slash commands: /plan /pack /decision /brief /trace /audit /harness /memory /help /quit
 
-LRM: --lrm-mode live (default) runs every agent on the Tesco v1/lrm/ endpoint; credentials
+LRM: --lrm-mode live (default) runs every agent on the Tesco v2/text/ conversation endpoint; credentials
 come from the environment or a .env file (see .env.example). --lrm-mode auto uses it when LRM_EMPLOYEE_ID and
 LRM_API_KEY are set (Tesco VPN required), otherwise the offline simulated model.
 """

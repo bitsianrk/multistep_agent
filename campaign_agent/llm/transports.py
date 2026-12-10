@@ -1,9 +1,10 @@
-"""Offline transports that speak the v1/lrm/ contract.
+"""Offline transports that speak the v2/text/ conversation contract.
 
 SimulatedModel stands in for the LRM when no credentials or VPN are
 available. It exercises the real harness end to end: it reads the
-TOOL:/ARGS: instructions and the compressed conversation from user_prompt,
-calls the skill's warm-up tools in order (run state, memory...), then calls
+TOOL:/ARGS: instructions from the system message and its own earlier calls
+from the assistant turns of `conversation_history`, calls the skill's
+warm-up tools in order (run state, memory...), then calls
 finish with a reference answer. The harness supplies that answer from the
 agent's deterministic policy, so a simulated run decides exactly what the
 deterministic fallback would, but through prompts, tool calls, parsing,
@@ -30,11 +31,13 @@ class SimulatedModel:
 
     def post(self, payload: dict, timeout: int) -> dict:
         self.payloads.append(payload)
-        prompt = payload["user_prompt"]
-        if "AVAILABLE TOOLS" not in prompt:  # call_simple: answer directly
+        history = payload["conversation_history"]
+        system = next((m["content"] for m in history if m["role"] == "system"), "")
+        if "AVAILABLE TOOLS" not in system:  # a plain chat turn: answer directly
             return {"response": json.dumps(self.reference), "finish_reason": "stop", "usage": _usage(payload)}
-        offered = set(re.findall(r"•\s*(\w+)\(", prompt))
-        called = set(re.findall(r"\[Tool called\] (\w+)", prompt))
+        offered = set(re.findall(r"•\s*(\w+)\(", system))
+        called = {name for m in history if m["role"] == "assistant"
+                  for name in re.findall(r"TOOL\s*:\s*(\w+)", m["content"])}
         nxt = next(((t, a) for t, a in self.warmup if t in offered and t not in called), None)
         if nxt:
             text = (f"I'll check {nxt[0].replace('_', ' ')} before deciding.\n"
@@ -67,5 +70,5 @@ class ScriptedTransport:
 
 
 def _usage(payload: dict) -> dict:
-    chars = len(payload.get("system_prompt", "")) + len(payload.get("user_prompt", ""))
+    chars = sum(len(m.get("content", "")) for m in payload.get("conversation_history", []))
     return {"prompt_tokens": chars // 4, "completion_tokens": 50}

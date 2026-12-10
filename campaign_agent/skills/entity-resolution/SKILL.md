@@ -10,7 +10,6 @@ tools:
 - get_run_state
 - recall_memory
 - remember
-reasoning_effort: medium
 max_iterations: 6
 max_tokens: 1500
 warmup:

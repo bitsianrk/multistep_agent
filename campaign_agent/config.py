@@ -58,7 +58,7 @@ class Settings:
     default_lead_days: int = 14
 
     # LRM / harness ---------------------------------------------------------
-    # "auto": live Tesco v1/lrm/ when LRM_EMPLOYEE_ID + LRM_API_KEY are set,
+    # "auto": live Tesco v2/text/ when LRM_EMPLOYEE_ID + LRM_API_KEY are set,
     # otherwise the offline simulated model. "live" | "simulated" | "off".
     lrm_mode: str = field(default_factory=lambda: os.getenv("LRM_MODE", "auto"))
 

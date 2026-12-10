@@ -12,8 +12,9 @@ Agents and the human then work through five checkpointed stages and finish with 
   - output guards;
   - a deterministic fallback.
 - **Tools** (`campaign_agent/tools/library/`) are the typed capabilities the agents call.
-- **The LRM client** uses the same API setup as the PR coupon design agent: the EA Garage
-  `v1/lrm/` endpoint, `X-API-Key`, and text-based `TOOL:`/`ARGS:` tool calling.
+- **The LRM client** calls Tesco's conversation-based Azure OpenAI Toolkit endpoint
+  (`…/api/azure-openai/{employee id}/v2/text/`) with `X-API-Key`, sends each agent's full
+  `conversation_history`, and uses text-based `TOOL:`/`ARGS:` tool calling.
 - **Orchestration** is LangGraph, with an interrupt after every stage, checkpointed state,
   and working plus episodic memory.
 
@@ -23,7 +24,7 @@ Design and code map: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 
 ## Quick start
 
-The UI and the CLI run **live on the Tesco LRM by default** (the same EA Garage `v1/lrm/` API as the PR coupon design agent). You need to be on the Tesco network or VPN.
+The UI and the CLI run **live on the Tesco LRM by default** (the Azure OpenAI Toolkit's conversation-based `v2/text/` API on `tpc03500bg1243.tgrc.tesco.org:8000`). You need to be on the Tesco network or VPN.
 
 1. Install the dependencies:
 
@@ -155,7 +156,7 @@ The UI binds to `127.0.0.1` by default. Options:
 campaign_agent/
   skills/             16 agent skills (SKILL.md) + HARNESS.md shared rules   <- what agents do
   harness/            ReAct runner, skill loader, state/memory context, schema + faithfulness guards
-  llm/                Tesco LRM client (v1/lrm/, TOOL:/ARGS:), simulated + scripted transports
+  llm/                Tesco LRM client (v2/text/ conversations, TOOL:/ARGS:), simulated + scripted transports
   agents/             roster + allow-lists, deterministic policies, harnessed.py (skill <-> harness bindings)
   tools/              28 tools (TOOL.md + manifest.yaml + golden tests), registry, MCP domain servers
   graph.py            LangGraph workflow: 5 stages, a checkpoint after each

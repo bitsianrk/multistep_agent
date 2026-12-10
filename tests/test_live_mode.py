@@ -1,4 +1,4 @@
-"""Live mode end to end: .env credentials, the v1/lrm/ HTTP contract, and resilience."""
+"""Live mode end to end: .env credentials, the v2/text/ conversation contract, and resilience."""
 
 from __future__ import annotations
 
@@ -31,14 +31,16 @@ def clean_env(monkeypatch, tmp_path):
 
 
 class _UnhelpfulLRM(BaseHTTPRequestHandler):
-    """A real HTTP endpoint on the v1/lrm/ contract whose model never produces valid output."""
+    """A real HTTP endpoint on the v2/text/ contract whose model never produces valid output."""
 
     calls = 0
 
     def do_POST(self):  # noqa: N802
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        assert self.headers["X-API-Key"] == "k-test" and self.path.endswith("/IN-TEST/v1/lrm/")
-        assert {"system_prompt", "user_prompt", "model"} <= set(body)
+        assert self.headers["X-API-Key"] == "k-test" and self.path.endswith("/IN-TEST/v2/text/")
+        assert set(body) == {"conversation_history", "model", "temperature", "max_tokens"}
+        roles = [m["role"] for m in body["conversation_history"]]
+        assert roles[0] == "system" and set(roles) <= {"system", "user", "assistant"}
         type(self).calls += 1
         out = json.dumps({"response": "I think we should do something sensible.", "finish_reason": "stop"}).encode()
         self.send_response(200)
@@ -51,7 +53,8 @@ class _UnhelpfulLRM(BaseHTTPRequestHandler):
 
 
 def test_env_file_is_loaded_without_overriding_the_environment(clean_env, monkeypatch):
-    (clean_env / ".env").write_text('# comment\nLRM_EMPLOYEE_ID="IN123"\nexport LRM_API_KEY=abc # key\nLRM_MODEL=\n')
+    (clean_env / ".env").write_text('# comment\nLRM_EMPLOYEE_ID="IN123"\nexport LRM_API_KEY=abc # key\nLRM_MODEL=\n'
+                                    'LRM_TEMPERATURE=   # not set\n')
     monkeypatch.setenv("LRM_MODE", "simulated")
     (clean_env / ".env").write_text((clean_env / ".env").read_text() + "LRM_MODE=live\n")
     assert sorted(load_env_file()) == ["LRM_API_KEY", "LRM_EMPLOYEE_ID"]

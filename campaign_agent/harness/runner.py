@@ -23,8 +23,8 @@ What the harness does for every run:
 6. Falls back to the agent's deterministic policy when the LRM is off,
    unreachable, or never produces valid output - the run always continues.
 
-Modes (Settings.lrm_mode / LRM_MODE): "live" calls the Tesco v1/lrm/
-endpoint; "simulated" uses the offline SimulatedModel; "off" skips the LRM;
+Modes (Settings.lrm_mode / LRM_MODE): "live" calls the Tesco v2/text/
+conversation endpoint; "simulated" uses the offline SimulatedModel; "off" skips the LRM;
 "auto" picks live when LRM credentials are set, otherwise simulated.
 """
 
@@ -153,7 +153,8 @@ class AgentHarness:
                                                    if w in offered])
         else:
             transport = self._transport
-        client = LRMClient(transport, model=self.config.model, timeout_s=self.config.timeout_s, stats=self.stats)
+        client = LRMClient(transport, model=self.config.model, timeout_s=self.config.timeout_s,
+                           temperature=self.config.temperature, stats=self.stats)
 
         system = (f"{self.library.preamble}\n\n# Skill: {skill.name}\n{skill.instructions}\n\n"
                   f"## Output contract (ARGS of finish)\n{json.dumps(skill.output_schema, indent=1)}")
@@ -169,8 +170,7 @@ class AgentHarness:
             if it == skill.max_iterations - 1:
                 messages.append({"role": "user", "content": "You are near the step limit. Call finish now "
                                                             "with the best output you can support."})
-            choice = client.call_conversation(messages, tools=specs, max_tokens=skill.max_tokens,
-                                              reasoning_effort=skill.reasoning_effort)
+            choice = client.call_conversation(messages, tools=specs, max_tokens=skill.max_tokens)
             if choice is None:
                 return fall("LRM unavailable", it, events, writes, outs)
             msg = choice["message"]

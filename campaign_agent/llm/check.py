@@ -59,7 +59,7 @@ def check(config: LRMConfig | None = None, timeout: int = 60) -> tuple[bool, str
     lines = [f"LRM_EMPLOYEE_ID  {_mask(config.employee_id)}",
              f"LRM_API_KEY      {_mask(config.api_key)}",
              f"LRM_MODEL        {config.model}",
-             f"Endpoint         {config.base_url}/<employee id>/v1/lrm/"]
+             f"Endpoint         {config.base_url}/<employee id>/v2/text/"]
     if not config.configured:
         shell = POWERSHELL if os.name == "nt" else BASH
         lines += ["", "NOT LIVE: credentials are missing. Put them in a .env file in this folder",
@@ -70,8 +70,9 @@ def check(config: LRMConfig | None = None, timeout: int = 60) -> tuple[bool, str
 
     transport = HTTPTransport(LRMConfig(employee_id=config.employee_id, api_key=config.api_key, model=config.model,
                                         base_url=config.base_url, timeout_s=timeout, retries=1))
-    payload = {"system_prompt": "You are a connectivity check.", "user_prompt": "Reply with the single word: OK",
-               "model": config.model, "reasoning_effort": "low", "max_tokens": 20}
+    payload = {"conversation_history": [{"role": "system", "content": "You are a connectivity check."},
+                                        {"role": "user", "content": "Reply with the single word: OK"}],
+               "model": config.model, "temperature": 0, "max_tokens": 20}
     started = time.perf_counter()
     try:
         out = transport.post(payload, timeout)
@@ -81,7 +82,11 @@ def check(config: LRMConfig | None = None, timeout: int = 60) -> tuple[bool, str
             hint = ("the endpoint refused the request. Check LRM_API_KEY and LRM_EMPLOYEE_ID; a 403 can also mean "
                     "you are not on the Tesco network.")
         elif "504" in msg or "502" in msg or "unreachable" in msg.lower() or "timed out" in msg.lower():
-            hint = "the endpoint could not be reached. Connect to the Tesco VPN and try again."
+            hint = ("the endpoint could not be reached. It is an internal Tesco host: connect to the Tesco VPN "
+                    "and try again.")
+            if os.getenv("HTTP_PROXY") or os.getenv("http_proxy"):
+                hint += (" An HTTP proxy is set in this terminal; if it cannot reach internal hosts, add "
+                         f"{config.base_url.split('/')[2].split(':')[0]} to NO_PROXY.")
         else:
             hint = "the call failed."
         lines += ["", f"NOT LIVE: {hint}", f"Detail: {msg[:300]}"]

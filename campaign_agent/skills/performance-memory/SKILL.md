@@ -7,7 +7,6 @@ tools:
 - read_pack_block
 - get_run_state
 - remember
-reasoning_effort: low
 max_iterations: 5
 max_tokens: 1200
 warmup:

@@ -6,7 +6,6 @@ tools:
 - read_pack_block
 - get_run_state
 - recall_memory
-reasoning_effort: high
 max_iterations: 6
 max_tokens: 3000
 warmup:

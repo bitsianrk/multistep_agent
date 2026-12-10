@@ -32,6 +32,8 @@ def load_env_file(path: str | Path = ".env") -> list[str]:
         key, value = key.strip(), value.strip()
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
             value = value[1:-1]
+        elif value.startswith("#"):
+            value = ""  # "KEY=   # comment" leaves KEY empty
         elif " #" in value:
             value = value.split(" #", 1)[0].rstrip()
         if key and value and key not in os.environ:

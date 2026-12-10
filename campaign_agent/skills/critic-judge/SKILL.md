@@ -6,7 +6,6 @@ agent: critic_judge
 tools:
 - scope_check
 - get_run_state
-reasoning_effort: medium
 max_iterations: 4
 max_tokens: 2500
 warmup:

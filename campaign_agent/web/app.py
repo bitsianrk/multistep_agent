@@ -286,7 +286,7 @@ def main(argv=None) -> int:
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--db", type=Path, help="SQLite file for persistent checkpoints")
     ap.add_argument("--lrm-mode", choices=["auto", "live", "simulated", "off"], default=default_lrm_mode(),
-                    help="live (default): Tesco v1/lrm/; simulated: offline demo; off: rules only")
+                    help="live (default): Tesco v2/text/; simulated: offline demo; off: rules only")
     ap.add_argument("--autonomy", choices=["L1", "L2"], default="L1")
     ap.add_argument("--output-dir", type=Path, default=DEFAULT_SETTINGS.output_dir)
     args = ap.parse_args(argv)

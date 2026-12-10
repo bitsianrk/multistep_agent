@@ -38,20 +38,25 @@ What stays deterministic on purpose: execution of the approved tool plan, PSG ha
 (stock, promo clash, margin floor), reconciliation, the debate's convergence rule, and the
 Agreed Brief JSON.
 
-## LRM (Tesco Analytics EA Garage) — same setup as the coupon design agent
+## LRM (Tesco Azure OpenAI toolkit) — conversation-based v2 text API
 
-`campaign_agent/llm/lrm_client.py` is a port of the coupon agent's `lrm_client.py`:
+`campaign_agent/llm/lrm_client.py` calls the Toolkit's conversation endpoint:
 
-- `POST {LRM_BASE_URL}/{LRM_EMPLOYEE_ID}/v1/lrm/`, header `X-API-Key: {LRM_API_KEY}`
-- request `{system_prompt, user_prompt, model, reasoning_effort, max_tokens}`, response `{response, finish_reason, usage}`
-- the endpoint is single-turn with no native tools, so `call_conversation` compresses history
-  (first message plus the last 10 turns, tool results cut to 3,000 characters), injects the
-  `TOOL:`/`ARGS:` instruction block, and parses tool calls out of the reply
+- `POST http://tpc03500bg1243.tgrc.tesco.org:8000/api/azure-openai/{LRM_EMPLOYEE_ID}/v2/text/`,
+  header `X-API-Key: {LRM_API_KEY}`. The base URL can be changed with `LRM_BASE_URL`.
+- request `{conversation_history: [{role, content}, …], model, temperature, max_tokens}`,
+  response `{response, …}`. The default model is `gpt-4.1-mini` (`LRM_MODEL`); temperature defaults
+  to 0.2 (`LRM_TEMPERATURE`).
+- Every call sends the real conversation. The system message carries the skill's
+  instructions plus the `TOOL:`/`ARGS:` tool list. Each assistant turn keeps the tool call
+  it made. Each tool result comes back as the next user turn (cut to 3,000 characters).
+  The task message and the last 10 turns are kept; consecutive turns of one role are merged.
+- The endpoint has no native function calling, so tool calls are parsed out of the reply text.
 - 3 retries with exponential backoff on 5xx / timeout / connection errors; 4xx is not retried;
-  240 s timeout; `o4-mini` by default
-- requires the Tesco network (VPN); the endpoint returns 504 when unreachable
+  240 s timeout.
+- The host is internal to Tesco: you need the Tesco network or VPN.
 
-Changes from the coupon agent's client:
+Compared with the coupon design agent's client (which used the single-turn `v1/lrm/` API):
 
 - **Credentials:** environment variables only. There is no default key in code (see `.env.example`).
 - **Transport:** pluggable — `HTTPTransport` (live), `SimulatedModel` (offline) and

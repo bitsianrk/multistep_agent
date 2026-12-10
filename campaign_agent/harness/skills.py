@@ -7,7 +7,6 @@ A skill tells an agent what to do. SKILL.md is YAML frontmatter + Markdown:
     description: Map the campaign manager's request to exactly one brand ...
     agent: entity_resolution          # roster key; its tool allow-list still applies
     tools: [ner_extract, taxonomy_lookup, get_run_state, recall_memory]
-    reasoning_effort: medium
     max_iterations: 6
     max_tokens: 2000
     warmup: [get_run_state, recall_memory]   # what the simulated model consults first
@@ -38,7 +37,6 @@ class AgentSkill:
     tools: list[str]
     instructions: str
     output_schema: dict
-    reasoning_effort: str = "medium"
     max_iterations: int = 6
     max_tokens: int = 3000
     warmup: list[str] = field(default_factory=lambda: ["get_run_state", "recall_memory"])
@@ -56,7 +54,7 @@ def parse_skill_md(text: str, path: Path | None = None) -> AgentSkill:
     return AgentSkill(
         name=meta["name"], description=" ".join(str(meta["description"]).split()), agent=meta["agent"],
         tools=list(meta.get("tools") or []), instructions=body.strip(), output_schema=meta["output_schema"],
-        reasoning_effort=meta.get("reasoning_effort", "medium"), max_iterations=int(meta.get("max_iterations", 6)),
+        max_iterations=int(meta.get("max_iterations", 6)),
         max_tokens=int(meta.get("max_tokens", 3000)),
         warmup=list(meta.get("warmup", ["get_run_state", "recall_memory"])), path=path,
     )

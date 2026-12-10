@@ -1,25 +1,25 @@
-"""Tesco Analytics LRM (Large Reasoning Model) client.
+"""Tesco Analytics LRM client: the conversation-based v2 text API.
 
-Same API setup as the PR coupon design agent (tesco_e2e_personalisation_agent/lrm_client.py):
-
-  Endpoint  POST {LRM_BASE_URL}/{LRM_EMPLOYEE_ID}/v1/lrm/
+  Endpoint  POST {LRM_BASE_URL}/{LRM_EMPLOYEE_ID}/v2/text/
+            default base: http://tpc03500bg1243.tgrc.tesco.org:8000/api/azure-openai
   Header    X-API-Key: {LRM_API_KEY}
-  Request   {"system_prompt", "user_prompt", "model", "reasoning_effort", "max_tokens"}
-  Response  {"response": "...", "finish_reason": "stop", "usage": {...}}
+  Request   {"conversation_history": [{"role": "system"|"user"|"assistant", "content": "..."}, ...],
+             "model": "gpt-4.1-mini", "temperature": 0.2, "max_tokens": 1000}
+  Response  {"response": "...", ...}
 
-v1/lrm/ is single-turn and has no native function calling, so
-call_conversation() emulates a multi-turn ReAct loop: it compresses the
-conversation into one user_prompt, injects TOOL:/ARGS: instructions and
-parses TOOL:/ARGS: blocks out of the reply into OpenAI-style tool_calls.
+Every call sends the real conversation: the system prompt, then the user and
+assistant turns in order. The endpoint has no native function calling, so
+agents use text tool calls: the tool list and the TOOL:/ARGS: format go in
+the system message, the model replies with a TOOL:/ARGS: block, and the tool
+result goes back as the next user turn. parse_tool_calls() turns the reply
+into OpenAI-style tool_calls for the harness.
 
-Credentials are read from the environment only (never commit them):
-  LRM_EMPLOYEE_ID, LRM_API_KEY, LRM_MODEL (default o4-mini), LRM_BASE_URL,
-  LRM_TIMEOUT_S, LRM_RETRIES.
+Configuration comes from the environment or .env only (never commit it):
+  LRM_EMPLOYEE_ID, LRM_API_KEY, LRM_MODEL (default gpt-4.1-mini),
+  LRM_BASE_URL, LRM_TEMPERATURE (default 0.2), LRM_TIMEOUT_S, LRM_RETRIES.
 
-Differences from the coupon agent's client: the transport is pluggable (HTTP
-for the real endpoint, a simulated model offline, scripted replies in tests),
-the finish tool name is a parameter instead of a hard-coded
-finalise_coupon_design, and every call is counted for observability.
+The transport is pluggable: HTTP for the real endpoint, a simulated model
+offline, scripted replies in tests. Every call is counted for observability.
 """
 
 from __future__ import annotations
@@ -36,9 +36,11 @@ from typing import Any, Protocol
 
 log = logging.getLogger("LRM-CLIENT")
 
-DEFAULT_BASE_URL = "https://www.ourtesco.com/analytics/eagarage-toolkit/api/azure-openai"
-MAX_HISTORY = 10          # first user message + last 10 turns, as in the coupon agent
-TOOL_RESULT_CHARS = 3000  # tool results are truncated in the compressed prompt
+DEFAULT_BASE_URL = "http://tpc03500bg1243.tgrc.tesco.org:8000/api/azure-openai"
+DEFAULT_MODEL = "gpt-4.1-mini"
+ENDPOINT_PATH = "v2/text/"
+MAX_HISTORY = 10          # first user message + the last 10 turns are sent
+TOOL_RESULT_CHARS = 3000  # tool results are truncated before they go back to the model
 
 
 class LRMError(RuntimeError):
@@ -49,8 +51,9 @@ class LRMError(RuntimeError):
 class LRMConfig:
     employee_id: str | None = None
     api_key: str | None = None
-    model: str = "o4-mini"
+    model: str = DEFAULT_MODEL
     base_url: str = DEFAULT_BASE_URL
+    temperature: float = 0.2
     timeout_s: int = 240
     retries: int = 3
 
@@ -59,8 +62,9 @@ class LRMConfig:
         return cls(
             employee_id=os.getenv("LRM_EMPLOYEE_ID") or None,
             api_key=os.getenv("LRM_API_KEY") or None,
-            model=os.getenv("LRM_MODEL", "o4-mini"),
-            base_url=os.getenv("LRM_BASE_URL", DEFAULT_BASE_URL).rstrip("/"),
+            model=os.getenv("LRM_MODEL") or DEFAULT_MODEL,
+            base_url=(os.getenv("LRM_BASE_URL") or DEFAULT_BASE_URL).rstrip("/"),
+            temperature=float(os.getenv("LRM_TEMPERATURE", "0.2")),
             timeout_s=int(os.getenv("LRM_TIMEOUT_S", "240")),
             retries=int(os.getenv("LRM_RETRIES", "3")),
         )
@@ -71,7 +75,7 @@ class LRMConfig:
 
     @property
     def url(self) -> str:
-        return f"{self.base_url}/{self.employee_id}/v1/lrm/"
+        return f"{self.base_url}/{self.employee_id}/{ENDPOINT_PATH}"
 
 
 class Transport(Protocol):
@@ -79,7 +83,7 @@ class Transport(Protocol):
 
 
 class HTTPTransport:
-    """POST to v1/lrm/ with exponential backoff on 5xx / timeout / connection errors."""
+    """POST to v2/text/ with exponential backoff on 5xx / timeout / connection errors."""
 
     def __init__(self, config: LRMConfig, sleep=time.sleep):
         if not config.configured:
@@ -191,7 +195,7 @@ def build_tool_instructions(tools: list[dict], finish_tool: str = "finish") -> s
         "",
         "Rules:",
         "  - ONE tool per response.",
-        "  - Wait for the tool result before calling the next tool.",
+        "  - Wait for the tool result (it arrives as the next user message) before calling the next tool.",
         f"  - When your output is ready, call {finish_tool} with it as ARGS.",
         "  - NEVER output TOOL:/ARGS: more than once per response.",
     ]
@@ -206,30 +210,40 @@ def extract_text(resp_json: dict) -> str | None:
     return resp_json.get("content") or resp_json.get("text")
 
 
-def compress_conversation(messages: list[dict]) -> tuple[str, str]:
-    """Split the system message out and flatten the rest into one prompt text."""
-    system, rest = "", []
+def to_conversation_history(messages: list[dict], tool_block: str = "") -> list[dict]:
+    """Harness messages -> the v2 `conversation_history` (system / user / assistant roles only).
+
+    * the first system message gets the tool instructions appended;
+    * an assistant turn keeps its reasoning and the TOOL:/ARGS: call it made,
+      so the model sees its own earlier calls in the format it must use;
+    * a tool result becomes the next user turn, truncated to TOOL_RESULT_CHARS;
+    * the first user message (the task, run state and memory) and the last
+      MAX_HISTORY turns are kept; consecutive turns of one role are merged.
+    """
+    system, turns = None, []
     for msg in messages:
-        if msg.get("role") == "system" and not system:
-            system = msg.get("content") or ""
-        else:
-            rest.append(msg)
-    if len(rest) > MAX_HISTORY + 1:
-        rest = rest[:1] + rest[-MAX_HISTORY:]
-    parts = []
-    for msg in rest:
         role, content = msg.get("role", "user"), msg.get("content") or ""
-        if role == "user":
-            parts.append(f"User: {content}")
+        if role == "system" and system is None:
+            system = content
         elif role == "assistant":
-            if content:
-                parts.append(f"Assistant reasoning: {content}")
-            for tc in msg.get("tool_calls", []):
-                fn = tc.get("function", {})
-                parts.append(f"[Tool called] {fn.get('name', '?')}\n[Args] {fn.get('arguments', '{}')}")
+            calls = [f"TOOL: {tc['function']['name']}\nARGS: {tc['function'].get('arguments') or '{}'}"
+                     for tc in msg.get("tool_calls") or []]
+            text = "\n".join(x for x in [content, *calls] if x)
+            turns.append({"role": "assistant", "content": text or "(no reply)"})
         elif role == "tool":
-            parts.append(f"[Tool result]\n{content[:TOOL_RESULT_CHARS]}")
-    return system, "\n\n".join(parts) if parts else "(no prior conversation)"
+            turns.append({"role": "user", "content": f"[Tool result]\n{content[:TOOL_RESULT_CHARS]}"})
+        else:
+            turns.append({"role": "user", "content": content})
+    if len(turns) > MAX_HISTORY + 1:
+        turns = turns[:1] + turns[-MAX_HISTORY:]
+    merged: list[dict] = []
+    for t in turns:
+        if merged and merged[-1]["role"] == t["role"]:
+            merged[-1] = {"role": t["role"], "content": merged[-1]["content"] + "\n\n" + t["content"]}
+        else:
+            merged.append(dict(t))
+    head = "\n\n".join(x for x in [system or "", tool_block] if x)
+    return ([{"role": "system", "content": head}] if head else []) + merged
 
 
 # ── client ─────────────────────────────────────────────────────────────────────
@@ -253,14 +267,17 @@ class LRMStats:
 
 
 class LRMClient:
-    def __init__(self, transport: Transport, model: str = "o4-mini", timeout_s: int = 240,
-                 stats: LRMStats | None = None):
+    def __init__(self, transport: Transport, model: str = DEFAULT_MODEL, timeout_s: int = 240,
+                 temperature: float = 0.2, stats: LRMStats | None = None):
         self.transport = transport
         self.model = model
         self.timeout_s = timeout_s
+        self.temperature = temperature
         self.stats = stats or LRMStats()
 
-    def _post(self, payload: dict) -> dict | None:
+    def _post(self, conversation_history: list[dict], max_tokens: int) -> dict | None:
+        payload = {"conversation_history": conversation_history, "model": self.model,
+                   "temperature": self.temperature, "max_tokens": max_tokens}
         started = time.perf_counter()
         try:
             out = self.transport.post(payload, self.timeout_s)
@@ -271,20 +288,20 @@ class LRMClient:
         self.stats.record(True, (time.perf_counter() - started) * 1000, out.get("usage"))
         return out
 
-    def call_simple(self, system_prompt: str, user_prompt: str, max_tokens: int = 1000,
-                    reasoning_effort: str = "medium") -> str | None:
-        out = self._post({"system_prompt": system_prompt, "user_prompt": user_prompt, "model": self.model,
-                          "reasoning_effort": reasoning_effort, "max_tokens": max_tokens})
+    def chat(self, conversation_history: list[dict], max_tokens: int = 1000) -> str | None:
+        """One turn of a plain conversation (system / user / assistant messages)."""
+        out = self._post(conversation_history, max_tokens)
         return extract_text(out) if out is not None else None
 
+    def call_simple(self, system_prompt: str, user_prompt: str, max_tokens: int = 1000) -> str | None:
+        return self.chat([{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}],
+                         max_tokens)
+
     def call_conversation(self, messages: list[dict], tools: list[dict] | None = None, max_tokens: int = 4000,
-                          reasoning_effort: str = "high", finish_tool: str = "finish") -> dict | None:
-        system, conversation = compress_conversation(messages)
-        tool_block = build_tool_instructions(tools, finish_tool) + "\n\n" if tools else ""
-        user_prompt = (f"{tool_block}--- Conversation so far ---\n{conversation}\n---\n"
-                       "Continue the task. Call the next tool, or finish if done.")
-        out = self._post({"system_prompt": system, "user_prompt": user_prompt, "model": self.model,
-                          "reasoning_effort": reasoning_effort, "max_tokens": max_tokens})
+                          finish_tool: str = "finish") -> dict | None:
+        """One ReAct step: send the conversation, return the reply with any tool call parsed out."""
+        tool_block = build_tool_instructions(tools, finish_tool) if tools else ""
+        out = self._post(to_conversation_history(messages, tool_block), max_tokens)
         if out is None:
             return None
         text = extract_text(out) or ""

@@ -11,7 +11,7 @@ const STAGE_TAB: Record<string, TabKey> = {
 };
 const MODE_LABEL = { live: "LRM live", simulated: "LRM simulated", off: "Rules only" } as const;
 const MODE_HINT = {
-  live: "Agents run on the Tesco v1/lrm/ endpoint",
+  live: "Agents run on the Tesco v2/text/ conversation endpoint",
   simulated: "No LRM credentials found: an offline simulated model drives the agent harness",
   off: "Deterministic agent policies only",
 } as const;
